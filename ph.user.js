@@ -3,7 +3,7 @@
 // @namespace    https://github.com/bubblepopcorned/tampermonkey
 // @downloadURL  https://raw.githubusercontent.com/bubblepopcorned/tampermonkey/main/ph.user.js
 // @updateURL    https://raw.githubusercontent.com/bubblepopcorned/tampermonkey/main/ph.user.js
-// @version      1.1.0
+// @version      1.1.1
 // @description  Hide videos under 3 minutes, force highest quality, and show upload time next to uploader name.
 // @author       Your Name
 // @match        *://*.pornhub.com/*
@@ -32,6 +32,56 @@
         if (parts.length === 2) return parts[0] * 60 + parts[1];
         if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
         return null;
+    }
+
+    function formatUploadTime(timeEl) {
+        const values = [
+            timeEl.getAttribute('datetime'),
+            timeEl.getAttribute('data-timestamp'),
+            timeEl.getAttribute('title'),
+            timeEl.getAttribute('aria-label'),
+            timeEl.textContent
+        ].filter(Boolean);
+
+        for (const value of values) {
+            const text = value.trim();
+            if (/^\d{1,2}:\d{2}(?::\d{2})?$/.test(text)) continue;
+
+            const relative = text.match(/(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|months?|mos?|years?|yrs?|y)\s*ago/i);
+            if (relative) {
+                const unit = relative[2].toLowerCase();
+                const normalizedUnit = /^(s|sec|secs|second|seconds)$/.test(unit) ? 'second'
+                    : /^(m|min|mins|minute|minutes)$/.test(unit) ? 'minute'
+                    : /^(h|hr|hrs|hour|hours)$/.test(unit) ? 'hour'
+                    : /^(d|day|days)$/.test(unit) ? 'day'
+                    : /^(w|week|weeks)$/.test(unit) ? 'week'
+                    : /^(mo|mos|month|months)$/.test(unit) ? 'month'
+                    : 'year';
+                return `${relative[1]} ${normalizedUnit}${relative[1] === '1' ? '' : 's'} ago`;
+            }
+
+            const timestamp = /^\d{10,13}$/.test(text)
+                ? Number(text) * (text.length === 10 ? 1000 : 1)
+                : Date.parse(text);
+            if (Number.isNaN(timestamp)) continue;
+
+            const secondsAgo = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+            const units = [
+                ['year', 31536000],
+                ['month', 2592000],
+                ['week', 604800],
+                ['day', 86400],
+                ['hour', 3600],
+                ['minute', 60],
+                ['second', 1]
+            ];
+            const [unit, size] = units.find(([, unitSize]) => secondsAgo >= unitSize) || units[units.length - 1];
+            const count = Math.floor(secondsAgo / size);
+            return `${count} ${unit}${count === 1 ? '' : 's'} ago`;
+        }
+
+        const fallbackText = timeEl.textContent.trim();
+        return /^\d{1,2}:\d{2}(?::\d{2})?$/.test(fallbackText) ? '' : fallbackText;
     }
 
     function isVideoPage() {
@@ -87,7 +137,10 @@
             const timeEl = item.querySelector(`
                 .videoUploaded,
                 .uploadedDate,
+                .videoAdded,
+                .addedDate,
                 .time,
+                time[datetime],
                 .var-added,
                 .video-time,
                 [class*="upload"],
@@ -106,7 +159,8 @@
             `);
 
             if (timeEl && uploaderEl) {
-                const timeText = timeEl.textContent.trim();
+                const timeText = formatUploadTime(timeEl);
+                if (!timeText) return;
 
                 // Buat elemen baru untuk ditampilkan di sebelah nama
                 const badge = document.createElement('span');
