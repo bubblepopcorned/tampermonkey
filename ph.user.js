@@ -3,7 +3,7 @@
 // @namespace    https://github.com/bubblepopcorned/tampermonkey
 // @downloadURL  https://raw.githubusercontent.com/bubblepopcorned/tampermonkey/main/ph.user.js
 // @updateURL    https://raw.githubusercontent.com/bubblepopcorned/tampermonkey/main/ph.user.js
-// @version      1.1.1
+// @version      1.1.2
 // @description  Hide videos under 3 minutes, force highest quality, and show upload time next to uploader name.
 // @author       Your Name
 // @match        *://*.pornhub.com/*
@@ -134,13 +134,13 @@
             if (item.dataset.uploadTimeAdded) return;
 
             // Cari elemen waktu upload (berbagai kemungkinan class)
-            const timeEl = item.querySelector(`
+            const timeElements = item.querySelectorAll(`
                 .videoUploaded,
                 .uploadedDate,
                 .videoAdded,
                 .addedDate,
+                time,
                 .time,
-                time[datetime],
                 .var-added,
                 .video-time,
                 [class*="upload"],
@@ -153,13 +153,15 @@
                 .usernameLink,
                 .channelLink,
                 a[href*="/model/"],
+                a[href*="/models/"],
                 a[href*="/pornstar/"],
                 a[href*="/channels/"],
-                a[href*="/user/"]
+                a[href*="/user/"],
+                a[href*="/users/"]
             `);
 
-            if (timeEl && uploaderEl) {
-                const timeText = formatUploadTime(timeEl);
+            if (uploaderEl) {
+                const timeText = Array.from(timeElements, formatUploadTime).find(Boolean);
                 if (!timeText) return;
 
                 // Buat elemen baru untuk ditampilkan di sebelah nama
