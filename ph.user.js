@@ -1,6 +1,8 @@
 // ==UserScript==
 // @name         Pornhub Enhancer - Hide Short Videos + Force Highest Quality + Upload Time
 // @namespace    https://github.com/bubblepopcorned/tampermonkey
+// @downloadURL  https://raw.githubusercontent.com/bubblepopcorned/tampermonkey/main/ph.user.js
+// @updateURL    https://raw.githubusercontent.com/bubblepopcorned/tampermonkey/main/ph.user.js
 // @version      1.1.0
 // @description  Hide videos under 3 minutes, force highest quality, and show upload time next to uploader name.
 // @author       Your Name
