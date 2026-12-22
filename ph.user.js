@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Pornhub Enhancer - Hide Short Videos + Force Highest Quality
+// @name         Pornhub Enhancer - Hide Short Videos + Force Highest Quality + Upload Time
 // @namespace    https://github.com/bubblepopcorned/tampermonkey
-// @version      1.0.0
-// @description  Hide videos under 3 minutes and automatically select the highest available quality on Pornhub.
+// @version      1.1.0
+// @description  Hide videos under 3 minutes, force highest quality, and show upload time next to uploader name.
 // @author       Your Name
 // @match        *://*.pornhub.com/*
 // @match        *://*.pornhub.org/*
@@ -67,6 +67,64 @@
         });
     }
 
+    // ====================== SHOW UPLOAD TIME NEXT TO UPLOADER ======================
+    function addUploadTimeNextToUploader() {
+        const items = document.querySelectorAll(`
+            li.pcVideoListItem,
+            li.videoBox,
+            .videoBox,
+            .phimage,
+            [data-video-id]
+        `);
+
+        items.forEach(item => {
+            // Hindari memproses dua kali
+            if (item.dataset.uploadTimeAdded) return;
+
+            // Cari elemen waktu upload (berbagai kemungkinan class)
+            const timeEl = item.querySelector(`
+                .videoUploaded,
+                .uploadedDate,
+                .time,
+                .var-added,
+                .video-time,
+                [class*="upload"],
+                [class*="added"]
+            `);
+
+            // Cari nama uploader
+            const uploaderEl = item.querySelector(`
+                .usernameFlood,
+                .usernameLink,
+                .channelLink,
+                a[href*="/model/"],
+                a[href*="/pornstar/"],
+                a[href*="/channels/"],
+                a[href*="/user/"]
+            `);
+
+            if (timeEl && uploaderEl) {
+                const timeText = timeEl.textContent.trim();
+
+                // Buat elemen baru untuk ditampilkan di sebelah nama
+                const badge = document.createElement('span');
+                badge.textContent = ` • ${timeText}`;
+                badge.style.cssText = `
+                    color: #aaa;
+                    font-size: 12px;
+                    font-weight: normal;
+                    margin-left: 4px;
+                `;
+
+                // Sisipkan setelah nama uploader
+                uploaderEl.parentNode.insertBefore(badge, uploaderEl.nextSibling);
+
+                // Tandai sudah diproses
+                item.dataset.uploadTimeAdded = 'true';
+            }
+        });
+    }
+
     // ====================== FORCE HIGHEST QUALITY ======================
     let qualityTries = 0;
 
@@ -127,6 +185,7 @@
     // ====================== MAIN LOGIC ======================
     function run() {
         hideShortVideos();
+        addUploadTimeNextToUploader();
 
         if (isVideoPage()) {
             startQualityEnforcer();
@@ -142,10 +201,11 @@
         clearTimeout(debounceTimer);
         debounceTimer = setTimeout(() => {
             hideShortVideos();
+            addUploadTimeNextToUploader();
             if (isVideoPage()) {
                 forceHighestQuality();
             }
-        }, 200);
+        }, 250);
     });
 
     observer.observe(document.body, {
