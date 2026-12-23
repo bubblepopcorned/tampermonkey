@@ -3,7 +3,7 @@
 // @namespace    https://github.com/bubblepopcorned/tampermonkey
 // @downloadURL  https://raw.githubusercontent.com/bubblepopcorned/tampermonkey/main/ph.user.js
 // @updateURL    https://raw.githubusercontent.com/bubblepopcorned/tampermonkey/main/ph.user.js
-// @version      1.1.2
+// @version      1.1.3
 // @description  Hide videos under 3 minutes, force highest quality, and show upload time next to uploader name.
 // @author       Your Name
 // @match        *://*.pornhub.com/*
@@ -45,7 +45,11 @@
 
         for (const value of values) {
             const text = value.trim();
+            if (!text) continue;
             if (/^\d{1,2}:\d{2}(?::\d{2})?$/.test(text)) continue;
+
+            if (/^(just now|now)$/i.test(text)) return 'just now';
+            if (/^yesterday$/i.test(text)) return '1 day ago';
 
             const relative = text.match(/(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|months?|mos?|years?|yrs?|y)\s*ago/i);
             if (relative) {
@@ -80,8 +84,7 @@
             return `${count} ${unit}${count === 1 ? '' : 's'} ago`;
         }
 
-        const fallbackText = timeEl.textContent.trim();
-        return /^\d{1,2}:\d{2}(?::\d{2})?$/.test(fallbackText) ? '' : fallbackText;
+        return '';
     }
 
     function isVideoPage() {
