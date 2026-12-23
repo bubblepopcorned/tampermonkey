@@ -3,7 +3,7 @@
 // @namespace    https://github.com/bubblepopcorned/tampermonkey
 // @downloadURL  https://raw.githubusercontent.com/bubblepopcorned/tampermonkey/main/ph.user.js
 // @updateURL    https://raw.githubusercontent.com/bubblepopcorned/tampermonkey/main/ph.user.js
-// @version      1.5.0
+// @version      1.6.0
 // @description  Hide videos under 3 minutes, force highest quality, and show upload time.
 // @author       Your Name
 // @match        *://*.pornhub.com/*
@@ -39,16 +39,15 @@
         const card = queue.shift();
         try {
             const link = card.querySelector('a[href*="view_video"]');
-            const user = card.querySelector('a.uploaderLink, .usernameWrap a, .videoUploaderBlock a');
-            if (link && user) {
+            if (link) {
                 const html = await (await fetch(link.href)).text();
                 const m = html.match(/"uploadDate"\s*:\s*"([^"]+)"/);
                 if (m && !card.querySelector('.ph-upload-time')) {
-                    const badge = document.createElement('span');
+                    const badge = document.createElement('div');
                     badge.className = 'ph-upload-time';
-                    badge.textContent = ` • ${formatAge(new Date(m[1]))}`;
-                    badge.style.cssText = 'color:#aaa;font-size:12px;margin-left:5px;';
-                    user.after(badge);
+                    badge.textContent = formatAge(new Date(m[1]));
+                    badge.style.cssText = 'display:block;clear:both;width:100%;color:#aaa;font-size:12px;line-height:18px;white-space:nowrap;';
+                    (card.querySelector('.underThumb') || card).appendChild(badge);
                 }
             }
         } catch (e) {
