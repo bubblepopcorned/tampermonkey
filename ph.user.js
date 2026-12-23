@@ -3,7 +3,7 @@
 // @namespace    https://github.com/bubblepopcorned/tampermonkey
 // @downloadURL  https://raw.githubusercontent.com/bubblepopcorned/tampermonkey/main/ph.user.js
 // @updateURL    https://raw.githubusercontent.com/bubblepopcorned/tampermonkey/main/ph.user.js
-// @version      1.1.4
+// @version      1.1.5
 // @description  Hide videos under 3 minutes, force highest quality, and show upload time next to uploader name.
 // @author       Your Name
 // @match        *://*.pornhub.com/*
@@ -231,11 +231,37 @@
                 return;
             }
 
-            const videoLink = item.querySelector('a[href*="view_video.php"]');
-            if (!videoLink) return;
+            let videoUrl = null;
+            const videoLink = item.querySelector(`
+                a[href*="view_video.php"],
+                a[href*="/video/"],
+                a.thumbnailTitle,
+                a.title
+            `);
 
-            const videoUrl = new URL(videoLink.href, location.href);
-            if (videoUrl.origin !== location.origin || !videoUrl.searchParams.has('viewkey')) return;
+            if (videoLink) {
+                try {
+                    videoUrl = new URL(videoLink.href, location.href);
+                } catch (error) {
+                    videoUrl = null;
+                }
+            }
+
+            if (!videoUrl) {
+                const viewKey = item.dataset.videoVkey ||
+                    item.dataset.vkey ||
+                    item.getAttribute('data-video-vkey');
+
+                if (viewKey) {
+                    videoUrl = new URL('/view_video.php', location.origin);
+                    videoUrl.searchParams.set('viewkey', viewKey);
+                }
+            }
+
+            if (!videoUrl) return;
+            if (videoUrl.origin !== location.origin) return;
+            if (!videoUrl.pathname.includes('/video/') &&
+                !videoUrl.searchParams.has('viewkey')) return;
 
             item.dataset.uploadTimeFetch = 'pending';
             getUploadTimeFromVideoPage(videoUrl.href)
@@ -247,7 +273,7 @@
                     if (currentUploader) addUploadTimeBadge(item, currentUploader, timeText);
                 })
                 .catch(error => {
-                    item.dataset.uploadTimeFetch = 'error';
+                    delete item.dataset.uploadTimeFetch;
                     console.warn('[Pornhub Enhancer] Could not load video upload time.', error);
                 });
         });
