@@ -3,7 +3,7 @@
 // @namespace    https://github.com/bubblepopcorned/tampermonkey
 // @downloadURL  https://raw.githubusercontent.com/bubblepopcorned/tampermonkey/main/ph.user.js
 // @updateURL    https://raw.githubusercontent.com/bubblepopcorned/tampermonkey/main/ph.user.js
-// @version      1.1.3
+// @version      1.1.4
 // @description  Hide videos under 3 minutes, force highest quality, and show upload time next to uploader name.
 // @author       Your Name
 // @match        *://*.pornhub.com/*
@@ -21,6 +21,22 @@
     const MIN_DURATION_SECONDS = 180; // 3 minutes
     const QUALITY_CHECK_INTERVAL = 800;
     const QUALITY_MAX_TRIES = 12;
+    const UPLOAD_TIME_MAX_CONCURRENT = 3;
+    const uploadTimeRequests = new Map();
+    const uploadTimeQueue = [];
+    let activeUploadTimeRequests = 0;
+    const UPLOADER_SELECTOR = `
+        .usernameFlood,
+        .usernameLink,
+        .channelLink,
+        .uploaderLink,
+        a[href*="/model/"],
+        a[href*="/models/"],
+        a[href*="/pornstar/"],
+        a[href*="/channels/"],
+        a[href*="/user/"],
+        a[href*="/users/"]
+    `;
 
     // ====================== UTILITIES ======================
     function parseDuration(text) {
@@ -87,6 +103,58 @@
         return '';
     }
 
+    function processUploadTimeQueue() {
+        while (activeUploadTimeRequests < UPLOAD_TIME_MAX_CONCURRENT && uploadTimeQueue.length > 0) {
+            const { url, resolve, reject } = uploadTimeQueue.shift();
+            activeUploadTimeRequests++;
+
+            fetch(url, { credentials: 'same-origin' })
+                .then(response => {
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    return response.text();
+                })
+                .then(html => {
+                    const page = new DOMParser().parseFromString(html, 'text/html');
+                    const addedElement = page.querySelector('.underThumb li.added');
+                    resolve(addedElement ? formatUploadTime(addedElement) : '');
+                })
+                .catch(reject)
+                .finally(() => {
+                    activeUploadTimeRequests--;
+                    processUploadTimeQueue();
+                });
+        }
+    }
+
+    function getUploadTimeFromVideoPage(url) {
+        if (!uploadTimeRequests.has(url)) {
+            const request = new Promise((resolve, reject) => {
+                uploadTimeQueue.push({ url, resolve, reject });
+                processUploadTimeQueue();
+            });
+            uploadTimeRequests.set(url, request);
+        }
+
+        return uploadTimeRequests.get(url);
+    }
+
+    function addUploadTimeBadge(item, uploaderEl, timeText) {
+        if (!timeText || item.dataset.uploadTimeAdded) return;
+
+        const badge = document.createElement('span');
+        badge.className = 'phEnhancerUploadTime';
+        badge.textContent = ` • ${timeText}`;
+        badge.style.cssText = `
+            color: #aaa;
+            font-size: 12px;
+            font-weight: normal;
+            margin-left: 4px;
+        `;
+
+        uploaderEl.parentNode.insertBefore(badge, uploaderEl.nextSibling);
+        item.dataset.uploadTimeAdded = 'true';
+    }
+
     function isVideoPage() {
         return /view_video\.php|\/embed\//i.test(location.pathname) ||
                !!document.querySelector('#player, .mgp_videoWrapper, video[src], .video-player');
@@ -134,7 +202,7 @@
 
         items.forEach(item => {
             // Hindari memproses dua kali
-            if (item.dataset.uploadTimeAdded) return;
+            if (item.dataset.uploadTimeAdded || item.dataset.uploadTimeFetch) return;
 
             // Cari elemen waktu upload (berbagai kemungkinan class)
             const timeElements = item.querySelectorAll(`
@@ -152,37 +220,36 @@
 
             // Cari nama uploader
             const uploaderEl = item.querySelector(`
-                .usernameFlood,
-                .usernameLink,
-                .channelLink,
-                a[href*="/model/"],
-                a[href*="/models/"],
-                a[href*="/pornstar/"],
-                a[href*="/channels/"],
-                a[href*="/user/"],
-                a[href*="/users/"]
+                ${UPLOADER_SELECTOR}
             `);
 
-            if (uploaderEl) {
-                const timeText = Array.from(timeElements, formatUploadTime).find(Boolean);
-                if (!timeText) return;
+            if (!uploaderEl) return;
 
-                // Buat elemen baru untuk ditampilkan di sebelah nama
-                const badge = document.createElement('span');
-                badge.textContent = ` • ${timeText}`;
-                badge.style.cssText = `
-                    color: #aaa;
-                    font-size: 12px;
-                    font-weight: normal;
-                    margin-left: 4px;
-                `;
-
-                // Sisipkan setelah nama uploader
-                uploaderEl.parentNode.insertBefore(badge, uploaderEl.nextSibling);
-
-                // Tandai sudah diproses
-                item.dataset.uploadTimeAdded = 'true';
+            const pageTime = Array.from(timeElements, formatUploadTime).find(Boolean);
+            if (pageTime) {
+                addUploadTimeBadge(item, uploaderEl, pageTime);
+                return;
             }
+
+            const videoLink = item.querySelector('a[href*="view_video.php"]');
+            if (!videoLink) return;
+
+            const videoUrl = new URL(videoLink.href, location.href);
+            if (videoUrl.origin !== location.origin || !videoUrl.searchParams.has('viewkey')) return;
+
+            item.dataset.uploadTimeFetch = 'pending';
+            getUploadTimeFromVideoPage(videoUrl.href)
+                .then(timeText => {
+                    item.dataset.uploadTimeFetch = 'done';
+                    if (!item.isConnected || item.dataset.uploadTimeAdded) return;
+
+                    const currentUploader = item.querySelector(UPLOADER_SELECTOR);
+                    if (currentUploader) addUploadTimeBadge(item, currentUploader, timeText);
+                })
+                .catch(error => {
+                    item.dataset.uploadTimeFetch = 'error';
+                    console.warn('[Pornhub Enhancer] Could not load video upload time.', error);
+                });
         });
     }
 
