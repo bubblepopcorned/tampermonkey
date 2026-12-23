@@ -3,7 +3,7 @@
 // @namespace    https://github.com/bubblepopcorned/tampermonkey
 // @downloadURL  https://raw.githubusercontent.com/bubblepopcorned/tampermonkey/main/ph.user.js
 // @updateURL    https://raw.githubusercontent.com/bubblepopcorned/tampermonkey/main/ph.user.js
-// @version      1.3.0
+// @version      1.4.0
 // @description  Hide videos under 3 minutes, force highest quality, and show upload time.
 // @author       Your Name
 // @match        *://*.pornhub.com/*
@@ -18,15 +18,29 @@
     'use strict';
 
     const MIN_SECONDS = 180;
-    const CARD = 'li.pcVideoListItem, li.videoBox, div.videoBox';
-    const TIME_RE = /\d+\s*(second|minute|hour|day|week|month|year|detik|menit|jam|hari|minggu|bulan|tahun)s?\s+(ago|yang lalu|lalu)|yesterday|kemarin/i;
+    const CARD = '.js-video-element, li.pcVideoListItem, li.videoBox';
     const done = new WeakSet();
+
+    function uploadAge(card) {
+        for (const el of card.querySelectorAll('[data-poster], [data-path], [data-webm], img[src]')) {
+            for (const name of ['data-poster', 'data-path', 'data-webm', 'src']) {
+                const m = (el.getAttribute(name) || '').match(/\/(20\d{2})(\d{2})\/(\d{2})\//);
+                if (!m) continue;
+                const days = Math.max(0, Math.floor((Date.now() - new Date(m[1], m[2] - 1, m[3])) / 86400000));
+                if (days === 0) return 'hari ini';
+                if (days < 30) return `${days} hari lalu`;
+                if (days < 365) return `${Math.floor(days / 30)} bulan lalu`;
+                return `${Math.floor(days / 365)} tahun lalu`;
+            }
+        }
+        return null;
+    }
 
     function processCard(card) {
         if (done.has(card)) return;
 
-        const dur = card.querySelector('.duration, .videoDuration');
-        if (!dur) return; // belum dimuat, cek lagi nanti
+        const dur = card.querySelector('.duration .time, .duration, .videoDuration');
+        if (!dur) return;
 
         const seconds = dur.textContent.trim().split(':')
             .reduce((total, n) => total * 60 + Number(n), 0);
@@ -36,15 +50,14 @@
             return;
         }
 
-        const timeEl = card.querySelector('var.added, .added, .videoUploaded, .uploadedDate');
-        const match = timeEl && timeEl.textContent.match(TIME_RE);
-        const user = card.querySelector('.usernameWrap a, .usernameLink, .channelLink, a[href*="/model/"], a[href*="/pornstar/"], a[href*="/channels/"], a[href*="/users/"]');
-        if (!match || !user) return;
+        const user = card.querySelector('a.uploaderLink, .usernameWrap a, .videoUploaderBlock a');
+        const age = uploadAge(card);
+        if (!user || !age) return;
 
         if (!card.querySelector('.ph-upload-time')) {
             const badge = document.createElement('span');
             badge.className = 'ph-upload-time';
-            badge.textContent = ` • ${match[0]}`;
+            badge.textContent = ` • ${age}`;
             badge.style.cssText = 'color:#aaa;font-size:12px;margin-left:5px;';
             user.after(badge);
         }
@@ -53,7 +66,6 @@
 
     const processAll = () => document.querySelectorAll(CARD).forEach(processCard);
 
-    // Hanya bereaksi kalau ada kartu video baru, maksimal 1x per 500 ms
     let timer = null;
     new MutationObserver(records => {
         if (timer) return;
@@ -63,7 +75,6 @@
         timer = setTimeout(() => { timer = null; processAll(); }, 500);
     }).observe(document.body, { childList: true, subtree: true });
 
-    // Kualitas: klik SEKALI saja, lalu berhenti
     function forceQuality() {
         if (!/view_video\.php|\/embed\//.test(location.pathname)) return;
         let tries = 0;
